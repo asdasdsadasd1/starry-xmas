@@ -38,6 +38,8 @@ Windows 用户也可以直接双击 `启动圣诞树工作台.cmd`，它会把�
 
 首次构建后可以直接打开 `index.html`；但要用摄像头手势，建议通过本机预览地址访问——浏览器对 `file://` 的摄像头权限限制较多。
 
+预览服务会同时打印本机在局域网里的地址，同一 WiFi 下的手机可以用它打开看树；不过那个地址是 http，摄像头手势会被浏览器拒绝授权。首次运行时 Windows 会弹防火墙提示，给「专用网络」放行即可。
+
 ## 做一张自己的贺卡
 
 1. 打开「工作面板」，在「贺卡」里填写称呼、正文和落款，点「预览贺卡」检查手写效果
@@ -46,6 +48,45 @@ Windows 用户也可以直接双击 `启动圣诞树工作台.cmd`，它会把�
 4. 预览确认后点「导出 HTML」——导出文件包含照片、音乐和手势模型，不含工作面板
 
 草稿存在当前浏览器本地。直接打开文件和用本机网址访问，分别保存各自的草稿。
+
+## 部署到 GitHub Pages
+
+只想要一个能看的网址、不折腾 KV 的话，GitHub Pages 最快：
+
+1. 仓库 → `Settings` → 左侧 `Pages`
+2. `Source` 选 `Deploy from a branch`
+3. `Branch` 选 `gh-pages`，目录选 `/ (root)`，点 `Save`
+4. 等 1–2 分钟，得到 `https://<用户名>.github.io/<仓库名>/`
+
+`gh-pages` 分支里放的是 `prepare_deploy.py` 的输出。仓库里没有这个分支时，本地先构建，再把它推上去：
+
+```sh
+python3 build-export-assets.py
+python3 prepare_deploy.py
+cd dist
+git init -b gh-pages
+git add -A -f
+git commit -m "deploy"
+git push -f <你的仓库地址> gh-pages
+```
+
+页面上有两个入口，在手机上用哪个：
+
+| 地址 | 用途 |
+| --- | --- |
+| `.../scene.html` | 直接进场景看树，不用先经过工作台 |
+| `.../` | 工作台：写贺卡、选照片、导出 |
+
+> GitHub Pages 上**分享链接用不了**。`functions/api/card` 是 Cloudflare Pages Functions，静态托管不会执行它，点「分享链接」会失败。要分享请走下面的 Cloudflare Pages。
+
+## 在手机上打开
+
+- 手机浏览器直接开 `https://` 开头的地址就行，iOS Safari、安卓 Chrome、微信内置浏览器都能跑
+- 微信里加载慢，点右上角「···」→「在浏览器打开」
+- 想要独立图标：iOS 用 Safari「分享」→「添加到主屏幕」；安卓 Chrome 菜单 →「添加到主屏幕」
+- **手势控制必须走 https**：`getUserMedia` 只在 https 或 localhost 下可用。本地 `python3 preview.py` 启动后，同一 WiFi 的手机用打印出来的局域网地址能看树，但摄像头一定会被浏览器拒绝授权。要在手机上用手势，只能访问公网 https 地址
+- 工作台在手机上可以操作，但**导出 HTML 建议在电脑上做**：要加载 26 MB 的手势模型，手机上容易中断
+- 导出的贺卡 HTML 适合电脑上双击打开，或者自己留档。**手机上直接开本地 .html 基本不可行**——微信收到 html 附件不能预览，iOS 文件 App 也没有「用浏览器打开」。想让朋友在手机上看，用分享链接，或者把导出的文件也部署到公网
 
 ## 部署到 Cloudflare Pages
 
