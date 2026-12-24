@@ -604,7 +604,7 @@ const WISHES = [
     // The web editor can fetch only the selected WASM variant directly. For
     // file:// and standalone cards, use the bundled copy without network access.
     const source=inline ? {inline:inline.textContent} :
-      /^https?:$/.test(location.protocol) ? {base:new URL('vendor/mediapipe/',location.href).href} :
+      /^https?:$/.test(location.protocol) ? {base:'https://gcore.jsdelivr.net/gh/asdasdsadasd1/starry-xmas@gh-pages/vendor/mediapipe/'} :
       {files:await api.loadFiles()};
     if(session!==s) return;
     let busy=false, last=-Infinity, lastMedia=-1, interval=55, track, aspect, closeup;
