@@ -1,0 +1,26 @@
+# 构建产物（由脚本生成，不入库）
+/generated/
+/dist/
+.wrangler/
+wrangler-dev.log
+
+# 依赖
+node_modules/
+
+# 本地导出的贺卡与压缩包
+/圣诞树-手势版.html
+/noel-christmas*.html
+/*.zip
+
+# 私人配乐：请勿提交，构建会把音频打包进产物
+/assets/*.mp3
+/assets/*.m4a
+/assets/*.wav
+/assets/*.ncm
+
+# 系统与 Python
+.DS_Store
+Thumbs.db
+desktop.ini
+__pycache__/
+*.py[cod]

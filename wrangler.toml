@@ -1,0 +1,10 @@
+name = "starry-xmas"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"
+
+# 分享出去的贺卡存在 Workers KV，30 天后自动过期。
+# 部署前先创建自己的命名空间，把下面的 id 换成返回的 id：
+#   npx wrangler kv namespace create CARDS_KV
+[[kv_namespaces]]
+binding = "CARDS_KV"
+id = "<YOUR_KV_ID>"
