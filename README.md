@@ -26,7 +26,7 @@
 需要 Python 3.9+ 和支持 WebGL 的浏览器。构建脚本只用 Python 标准库，无需 npm install。
 
 ```sh
-git clone https://github.com/aaa923/starry-xmas.git
+git clone https://github.com/<你的用户名>/starry-xmas.git   # 换成你 fork 的地址
 cd starry-xmas
 python3 build-export-assets.py   # 生成 generated/ 离线资源包
 python3 preview.py               # 本地预览 http://127.0.0.1:12251/
@@ -49,16 +49,20 @@ Windows 用户也可以直接双击 `启动圣诞树工作台.cmd`，它会把�
 
 草稿存在当前浏览器本地。直接打开文件和用本机网址访问，分别保存各自的草稿。
 
-## 部署到 GitHub Pages
+## 搞一份属于自己的（GitHub Pages）
 
-只想要一个能看的网址、不折腾 KV 的话，GitHub Pages 最快：
+只想要一个能看的网址、不折腾 KV 的话，GitHub Pages 最快，全程网页操作：
 
-1. 仓库 → `Settings` → 左侧 `Pages`
-2. `Source` 选 `Deploy from a branch`
-3. `Branch` 选 `gh-pages`，目录选 `/ (root)`，点 `Save`
-4. 等 1–2 分钟，得到 `https://<用户名>.github.io/<仓库名>/`
+1. **Fork**：仓库页面右上角 `Fork` → `Create fork`，得到你完全独立的一份 `https://github.com/<你的用户名>/starry-xmas`
+2. 在你自己的仓库里：`Settings` → 左侧 `Pages`
+3. `Source` 选 `Deploy from a branch`，`Branch` 选 `gh-pages`，目录 `/ (root)`，点 `Save`
+4. 等 1–2 分钟，得到 `https://<你的用户名>.github.io/starry-xmas/`
 
-`gh-pages` 分支里放的是 `prepare_deploy.py` 的输出。仓库里没有这个分支时，本地先构建，再把它推上去：
+fork 会把所有分支一起复制过来，`gh-pages` 在里面，所以第 3 步能直接选到。
+
+> **`gh-pages` 里放的是构建产物，不是源码。** 你直接改 `src/`、`index.html` 里的任何东西，Pages 都不会变，它读的是 `gh-pages` 分支上那份。想让改源码自动生效，走下面的 Cloudflare Pages 连 Git；或者每次改完本地重新构建，再把 `dist/` 推一遍 `gh-pages`。
+
+仓库里没有 `gh-pages` 分支时，本地先构建再把产物推上去：
 
 ```sh
 python3 build-export-assets.py
@@ -67,7 +71,7 @@ cd dist
 git init -b gh-pages
 git add -A -f
 git commit -m "deploy"
-git push -f <你的仓库地址> gh-pages
+git push -f <你 fork 的仓库地址> gh-pages
 ```
 
 页面上有两个入口，在手机上用哪个：
@@ -78,6 +82,8 @@ git push -f <你的仓库地址> gh-pages
 | `.../` | 工作台：写贺卡、选照片、导出 |
 
 > GitHub Pages 上**分享链接用不了**。`functions/api/card` 是 Cloudflare Pages Functions，静态托管不会执行它，点「分享链接」会失败。要分享请走下面的 Cloudflare Pages。
+
+> 想换成自己的祝福和照片，不必改代码：用工作台写好、导出一份 HTML，那就是属于你的那一张。
 
 ## 在手机上打开
 
