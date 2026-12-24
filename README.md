@@ -2,6 +2,9 @@
 
 一棵能拆信、看照片、用手势旋转星光的 3D 圣诞树贺卡。纯静态页面，可离线打开，手机和电脑都能看。
 
+**在线演示**：<https://aaa923.github.io/starry-xmas/scene.html>（GitHub Pages，直接看树）
+**工作台**：<https://aaa923.github.io/starry-xmas/>
+
 > **致谢与来源**
 > 本项目是在 [Interactive Xmas Tree](https://github.com/HairuFan/interactive-xmas-tree)（Copyright © 2025 Hairu Fan，MIT）与
 > [Noel Particle Tree](https://github.com/1250422131/noel-particle-tree)（Copyright © 2026 Mzying022，MIT）基础上改造而成。
@@ -31,6 +34,8 @@ python3 preview.py               # 本地预览 http://127.0.0.1:12251/
 
 Windows 用户也可以直接双击 `启动圣诞树工作台.cmd`，它会把上面两步一起做完。
 
+**不想装 Python**：到 [Releases](https://github.com/aaa923/starry-xmas/releases) 下载预构建的 `starry-xmas-generated.zip`，把里面的 `generated/` 解压到项目根目录即可。
+
 首次构建后可以直接打开 `index.html`；但要用摄像头手势，建议通过本机预览地址访问——浏览器对 `file://` 的摄像头权限限制较多。
 
 ## 做一张自己的贺卡
@@ -55,6 +60,8 @@ npx wrangler pages deploy dist
 ```
 
 `wrangler.toml` 里的 `id` 是占位符 `<YOUR_KV_ID>`，必须换成自己创建的空间 id。
+
+> **GitHub Pages 的演示只能看，不能分享。** Pages 是纯静态托管，`functions/` 里的 `/api/card` 接口不会生效，演示站上点「分享链接」会失败。要用分享功能，请部署到 Cloudflare Pages。
 
 也可以把仓库接到 Cloudflare Pages 的 Git 集成，构建命令填 `python3 build-export-assets.py && python3 prepare_deploy.py`，输出目录填 `dist`。
 
