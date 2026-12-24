@@ -53,6 +53,8 @@ Windows 用户也可以直接双击 `启动圣诞树工作台.cmd`，它会把�
 
 只想要一个能看的网址、不折腾 KV 的话，GitHub Pages 最快，全程网页操作：
 
+> 交给 AI 助手带你做也行，让它照这四步走。**别让它在你电脑上起 `python3 preview.py`**——那给的是 `127.0.0.1`，手机上打不开，那个服务只适合你自己在本机预览。
+
 1. **Fork**：仓库页面右上角 `Fork` → `Create fork`，得到你完全独立的一份 `https://github.com/<你的用户名>/starry-xmas`
 2. 在你自己的仓库里：`Settings` → 左侧 `Pages`
 3. `Source` 选 `Deploy from a branch`，`Branch` 选 `gh-pages`，目录 `/ (root)`，点 `Save`
