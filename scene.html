@@ -728,11 +728,43 @@ const WISHES = [
 
     let heartSince=null, lastHeart=-Infinity, lastPose=-Infinity;
     let okSince=null, lastOK=-Infinity;
+    let lastSeen=-Infinity, hintLevel=0;
+    function noHandHint(level) {
+      if (level===hintLevel) return;
+      hintLevel=level;
+      const status=$('status');
+      if (!level) {
+        if (status.dataset.handHint==='1') {
+          status.textContent='';
+          status.hidden=true;
+          delete status.dataset.handHint;
+        }
+        return;
+      }
+      status.dataset.handHint='1';
+      status.hidden=false;
+      status.textContent=level>1
+        ? '仍未检测到手：把手抬到镜头前，离屏幕 25–60 厘米，让手腕和指尖都入镜，或换到光线亮一点的地方。'
+        : '未检测到手：请把手掌正对镜头，距离 25–60 厘米，手腕和指尖都入镜，光线亮一些会更容易识别。';
+    }
+    function setMode(text) {
+      if ($('mode').textContent!==text) $('mode').textContent=text;
+    }
     return (landmarks,now,clipped=false,lag=0) => {
       const hands=landmarks.map((lm,i)=>classifyHand(lm,i,now));
       const dual=hands.length===2;
       const heart=hands.length===1 ? hands[0].fingerHeart : !hands.length && clipped;
+      if (hands.length || heart) lastSeen=now;
       if (!ready || (!hands.length && !heart)) {
+        if (ready) {
+          // -Infinity means the loop just started: count from now, no false alarm.
+          if (!isFinite(lastSeen)) lastSeen=now;
+          const idle=now-lastSeen;
+          noHandHint(idle>9000?2:idle>2200?1:0);
+          setMode(idle>1200?'未检测到手势':'等待手势');
+        } else {
+          setMode('开场播放中');
+        }
         // Bridge a single missed detection without replaying motion or events.
         if (ready && lastControl && now-lastTime<155)
           return {...lastControl,turn:0,heart:false,wish:false};
@@ -740,9 +772,9 @@ const WISHES = [
         openSince=null;
         okSince=null;
         lastControl=null;
-        $('mode').textContent=ready?'等待手势':'开场播放中';
         return null;
       }
+      noHandHint(0);
       // Use the same grace period as the renderer for slower camera frames.
       if(now-lastTime>trackingGap) {
         resetTurn();
