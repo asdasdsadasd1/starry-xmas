@@ -1,7 +1,26 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<base href="https://gcore.jsdelivr.net/gh/asdasdsadasd1/starry-xmas@1ccd4b4c259d2a02239cb6857ebc07f108085391/">
+<base href="https://gcore.jsdelivr.net/gh/asdasdsadasd1/starry-xmas@gh-pages/">
+<script>
+(function(){
+  var box;
+  function show(msg){
+    if(!box){
+      box=document.createElement('div');
+      box.style.cssText='position:fixed;left:0;right:0;top:0;z-index:2147483647;padding:8px 12px;background:#5b1220ee;color:#ffe9ef;font:12px/1.5 -apple-system,"PingFang SC",sans-serif;pointer-events:none;text-align:center';
+      (document.body||document.documentElement).appendChild(box);
+    }
+    box.textContent=msg;
+  }
+  window.addEventListener('error',function(e){
+    var t=e.target;
+    if(t&&(t.tagName==='SCRIPT'||t.tagName==='LINK')) show('资源加载失败：'+String(t.src||t.href).slice(0,90));
+    else if(e.message) show('脚本出错：'+String(e.message).slice(0,90));
+  },true);
+  window.__noelNote=show;
+})();
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>粒子圣诞树 · 手势版</title>
