@@ -346,7 +346,7 @@
   </dialog>
 </template>
 <script src="src/moments.js?v=meteor1"></script>
-<script src="vendor/hanzi-medians.js"></script>
+<script src="vendor/hanzi-subset.js"></script>
 <script src="vendor/hershey-latin.js"></script>
 <script src="src/pen.js"></script>
 <script src="src/letter.js"></script>
@@ -1149,5 +1149,13 @@ const WISHES = [
 <script src="src/fireworks.js?v=meteor1"></script>
 <script src="src/tree.js?v=meteor1"></script>
 <script src="src/music.js"></script>
+<script>
+(function(){
+  var armed=false;
+  function go(){ if(armed) return; armed=true; var s=document.createElement('script'); s.src='vendor/hanzi-extra.js'; s.async=true; document.body.appendChild(s); }
+  document.addEventListener('noel:tree-ready', function(){ setTimeout(go, 2000); }, {once:true});
+  setTimeout(go, 20000);
+})();
+</script>
 </body>
 </html>
