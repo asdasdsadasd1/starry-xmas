@@ -3,7 +3,6 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<base href="https://gcore.jsdelivr.net/gh/asdasdsadasd1/starry-xmas@gh-pages/">
 <script>
 (function(){
   var box;
@@ -890,10 +889,18 @@ const WISHES = [
     try {
       let vision, wasm, baseOptions;
       if(source.base) {
-        const base=source.base;
-        vision=await import(base+'vision_bundle.mjs');
-        wasm=await vision.FilesetResolver.forVisionTasks(base+'wasm');
-        baseOptions={modelAssetPath:base+'hand_landmarker.task'};
+        const bases=[source.base,new URL('vendor/mediapipe/',location.href).href];
+        let failure;
+        for(const base of bases) {
+          try {
+            vision=await import(base+'vision_bundle.mjs');
+            wasm=await vision.FilesetResolver.forVisionTasks(base+'wasm');
+            baseOptions={modelAssetPath:base+'hand_landmarker.task'};
+            failure=null;
+            break;
+          } catch(error) { failure=error; }
+        }
+        if(failure) throw failure;
       } else {
         const files=source.files || JSON.parse(source.inline);
         vision=await import(resource(files.vision,'text/javascript'));
