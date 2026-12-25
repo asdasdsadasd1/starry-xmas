@@ -5634,4 +5634,14 @@ const noelPhotoFrames = (() => {
   new MutationObserver(ensure).observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['open']});
   document.addEventListener('click', () => setTimeout(ensure, 30), true);
 })();
+</script><script>
+/* 提前把 17MB 的手势模型与 wasm 拉进 HTTP 缓存，等用户点开手势时就不用干等 */
+addEventListener('load', () => setTimeout(() => {
+  try {
+    const base = new URL('vendor/mediapipe/', location.href).href;
+    for (const f of ['hand_landmarker.task','wasm/vision_wasm_internal.js','wasm/vision_wasm_internal.wasm']) {
+      fetch(base + f, {cache:'force-cache'}).catch(() => {});
+    }
+  } catch {}
+}, 2000));
 </script></body></html>
