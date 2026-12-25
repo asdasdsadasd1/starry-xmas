@@ -491,6 +491,8 @@ const noelHands = (() => {
       #camcap {font-size:11px;line-height:1.5;color:#bda9bb;padding:5px 8px 7px;text-align:center}
       #flip {width:100%;margin:8px 0 0;font-size:12px;min-height:34px;padding:0 8px}
       #status {color:#ffdbb2;margin:10px 0 0}
+      #hint {position:fixed;z-index:3;left:50%;transform:translateX(-50%);bottom:calc(72px + env(safe-area-inset-bottom));max-width:calc(100vw - 30px);padding:8px 13px;border-radius:12px;background:#1b1622f2;border:1px solid #c68da7a6;color:#ffdbb2;font-size:12.5px;line-height:1.55;text-align:center;pointer-events:none;box-shadow:0 8px 24px #00000080}
+      #hint b {display:block;color:#ffe1c4;font-size:13px;margin-bottom:2px}
       #stop {color:#ffc9cd}
       #wish {position:fixed;inset:0;pointer-events:none;z-index:2;display:grid;place-content:center;text-align:center;background:radial-gradient(ellipse 40% 18%,#0a0614e8,transparent);text-shadow:0 1px 10px #000;font:clamp(20px,2.3vw,38px)/1.8 "Songti SC",SimSun,serif;letter-spacing:.1em}
       #wish small {font:italic 17px Georgia,serif;color:#ffc5df;letter-spacing:.03em}
@@ -514,6 +516,7 @@ const noelHands = (() => {
       <div id="camwrap" hidden><canvas id="cam" width="264" height="198"></canvas><div id="camcap"></div></div>
       <button id="flip" hidden>画面方向：自动</button>
     </section>
+    <div id="hint" role="status" hidden><b>未检测到手势</b><span></span></div>
     <div class="dock">
       <button id="toggle" aria-expanded="false" aria-controls="panel">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13V4a1.6 1.6 0 0 1 3.2 0v6-8a1.6 1.6 0 0 1 3.2 0v8-6a1.6 1.6 0 0 1 3.2 0v7-4a1.6 1.6 0 0 1 3.2 0v8a7.7 7.7 0 0 1-8 7q-4 0-6.5-4L2 11c-1-2 1.4-3.5 3-2l3 4z"/></svg>
@@ -753,17 +756,19 @@ const WISHES = [
 
     let heartSince=null, lastHeart=-Infinity, lastPose=-Infinity;
     let okSince=null, lastOK=-Infinity;
-    let lastSeen=-Infinity, hintLevel=0;
+    let lastSeen=-Infinity, lastHandSeen=-Infinity, hintLevel=0;
     function noHandHint(level) {
       if (level===hintLevel) return;
       hintLevel=level;
-      const status=$('status');
+      const status=$('status'), hint=$('hint');
       if (!level) {
         if (status.dataset.handHint==='1') {
           status.textContent='';
           status.hidden=true;
           delete status.dataset.handHint;
         }
+        hint.hidden=true;
+        hint.querySelector('span').textContent='';
         return;
       }
       status.dataset.handHint='1';
@@ -771,6 +776,11 @@ const WISHES = [
       status.textContent=level>1
         ? '仍未检测到手：把手抬到镜头前，离屏幕 25–60 厘米，让手腕和指尖都入镜，或换到光线亮一点的地方。'
         : '未检测到手：请把手掌正对镜头，距离 25–60 厘米，手腕和指尖都入镜，光线亮一些会更容易识别。';
+      hint.querySelector('b').textContent = level>1 ? '还是没看到手' : '未检测到手势';
+      hint.querySelector('span').textContent = level>1
+        ? '把手抬到镜头前、离屏幕 25–60 厘米，让手腕和指尖都入镜；光线亮一点更容易认出来。'
+        : '把手掌正对镜头，距离 25–60 厘米，让手腕和指尖都入镜；光线亮一些更容易认出来。';
+      hint.hidden = false;
     }
     function setMode(text) {
       if ($('mode').textContent!==text) $('mode').textContent=text;
@@ -778,13 +788,18 @@ const WISHES = [
     return (landmarks,now,clipped=false,lag=0) => {
       const hands=landmarks.map((lm,i)=>classifyHand(lm,i,now));
       const dual=hands.length===2;
-      const heart=hands.length===1 ? hands[0].fingerHeart : !hands.length && clipped;
+      // 只有带 landmark 的比心才算数；靠模糊剪影猜出来的「比心」超过 2.2 秒就放弃，
+      // 否则手机上一旦误判，就会一直显示「单手比心」、把未检测到手的提示压掉。
+      const heart=hands.length===1 ? hands[0].fingerHeart
+        : (!hands.length && clipped && now-lastHandSeen<2200);
       if (hands.length || heart) lastSeen=now;
+      if (hands.length) lastHandSeen=now;
       if (!ready || (!hands.length && !heart)) {
         if (ready) {
           // -Infinity means the loop just started: count from now, no false alarm.
           if (!isFinite(lastSeen)) lastSeen=now;
-          const idle=now-lastSeen;
+          if (!isFinite(lastHandSeen)) lastHandSeen=now;
+          const idle=now-lastHandSeen;
           noHandHint(idle>9000?2:idle>2200?1:0);
           setMode(idle>1200?'未检测到手势':'等待手势');
         } else {
