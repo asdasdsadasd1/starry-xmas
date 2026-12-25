@@ -1115,8 +1115,7 @@ const WISHES = [
   let turnCanvas=null, turnCtx=null;
   let detCanvas=null, detCtx=null;
   // 识别只看 448px 宽：手掌检测器最终会把图缩到 224，喂 640×480 只是白烧 GPU。
-  function detFrame(src, w, h) {
-    const max=448;
+  function detFrame(src, w, h, max=448) {
     const scale=Math.min(1, max/Math.max(w,h));
     const dw=Math.max(2,Math.round(w*scale)), dh=Math.max(2,Math.round(h*scale));
     if(!detCanvas){detCanvas=document.createElement('canvas');detCtx=detCanvas.getContext('2d',{alpha:false,willReadFrequently:false});}
@@ -1199,7 +1198,7 @@ const WISHES = [
     if(override) Object.assign(source,override);
     if(session!==s) return;
     let busy=false, last=-Infinity, lastMedia=-1, interval=55, track, aspect, closeup, workerDelegate=null;
-    let started=0, lastResult=0, fails=0;
+    let started=0, lastResult=0, fails=0, detMax=448;
     let newestMedia=null;
     const current=()=>session===s;
     // Safari 优先：整条链路改成 requestAnimationFrame 驱动的单线程循环。
@@ -1255,6 +1254,8 @@ const WISHES = [
       // 用这一帧的真实耗时定下一帧的间隔：手机快就跟到 30 fps，慢就自动退到 8 fps。
       const wants=Math.round(cost*1.06)+9;
       interval=Math.max(33,Math.min(130,landmarks.length||clipped?wants:Math.round(wants*1.3)));
+      // 一帧超过 90 ms 就再降识别分辨率，快到 28 ms 以内再升回去，让手机自己找平衡点。
+      if(cost>90) detMax=320; else if(cost<28 && detMax<448) detMax=448;
       dotsLm=landmarks||[];
     }
     // 同步取一帧：没有任何 await、没有队列，预览和识别用的是同一帧。
@@ -1271,7 +1272,7 @@ const WISHES = [
         const ratio=frameW/frameH || 1;
         if(ratio!==aspect) {aspect=ratio;track=tracker(aspect);}
         const src=rotate ? turnedFrame(video,frameW,frameH) : video;
-        const small=detFrame(src,frameW,frameH);
+        const small=detFrame(src,frameW,frameH,detMax);
         const {landmarks}=s.model.detectForVideo(small,now);
         result({landmarks,clipped:closeup(small,now,!landmarks.length),now});
       } catch(e) {
