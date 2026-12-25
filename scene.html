@@ -1079,6 +1079,8 @@ const WISHES = [
 
   function cancelCapture(s) {
     clearTimeout(s.timer);
+    cancelAnimationFrame(s.raf);
+    cancelAnimationFrame(s.pv);
     if(s.callback!=null) s.video.cancelVideoFrameCallback(s.callback);
     s.callback=null;
   }
@@ -1127,10 +1129,10 @@ const WISHES = [
     turnCtx.restore();
     return turnCanvas;
   }
-  let previewAt=-Infinity, previewCtx=null, previewBox={x:0,y:0,w:0,h:0};
+  let previewAt=-Infinity, previewCtx=null, previewBox={x:0,y:0,w:0,h:0}, dotsLm=[];
   function drawPreview(src){
     const now=performance.now();
-    if(now-previewAt<250) return;
+    if(now-previewAt<45) return;
     const canvas=$('cam');
     // The mirror only lives inside the panel: skip the copy while it is closed.
     if(!canvas || $('panel').hidden) return;
@@ -1150,6 +1152,16 @@ const WISHES = [
     ctx.scale(-1,1);
     ctx.drawImage(src,(w-dw)/2,(h-dh)/2,dw,dh);
     ctx.restore();
+    if(dotsLm.length){
+      ctx.fillStyle='#7ef0c0';
+      for(const lm of dotsLm){
+        for(const p of lm){
+          ctx.beginPath();
+          ctx.arc(previewBox.x+(1-p.x)*previewBox.w,previewBox.y+p.y*previewBox.h,1.9,0,6.2832);
+          ctx.fill();
+        }
+      }
+    }
   }
   function drawDots(landmarks){
     const canvas=$('cam');
@@ -1176,48 +1188,48 @@ const WISHES = [
     if(override) Object.assign(source,override);
     if(session!==s) return;
     let busy=false, last=-Infinity, lastMedia=-1, interval=55, track, aspect, closeup, workerDelegate=null;
-    let started=0, lastResult=0;
+    let started=0, lastResult=0, fails=0;
     let newestMedia=null;
     const current=()=>session===s;
+    // Safari 优先：整条链路改成 requestAnimationFrame 驱动的单线程循环。
+    // 不用 Worker、不用 VideoFrame 转移（iOS 上这两步最容易卡死），
+    // 每帧的成本直接决定下一帧的间隔，慢就自动降频，不再堆积。
     function schedule() {
       if(!current()) return;
-      if(document.hidden || !ready) {
-        s.timer=setTimeout(schedule,180);
-      } else if(video.requestVideoFrameCallback) {
-        s.callback=video.requestVideoFrameCallback((_,meta)=>{
-          clearTimeout(s.rvfcGuard);
-          s.callback=null;
-          if(busy) newestMedia=meta.mediaTime;
-          else capture(meta.mediaTime);
-        });
-        // iOS Safari 对 srcObject 的流不保证触发 rVFC：等不到回调就自己取一帧，别让识别停住。
-        clearTimeout(s.rvfcGuard);
-        const rvfcFallback=()=>{
-          if(!current()) return;
-          if(busy) { s.rvfcGuard=setTimeout(rvfcFallback,300); return; }  // 上一帧还在识别，稍后再来
-          if(s.callback) { try{video.cancelVideoFrameCallback(s.callback);}catch(e){} s.callback=null; }
-          capture(null);
-        };
-        s.rvfcGuard=setTimeout(rvfcFallback,900);
-      } else {
-        s.timer=setTimeout(()=>capture(null),Math.max(12,interval-(performance.now()-last)));
-      }
+      cancelAnimationFrame(s.raf);
+      s.raf=requestAnimationFrame(tick);
     }
-    // 停摆监控：开启摄像头后 8 秒还没拿到任何识别结果，就直接告诉用户「没画面」，并试着把解码拉回来一次。
+    function previewLoop() {
+      if(!current()) return;
+      s.pv=requestAnimationFrame(previewLoop);
+      if(document.hidden || !s.stream || video.readyState<2) return;
+      try {
+        drawPreview(frameNeedsTurn(video) ? turnedFrame(video,video.videoHeight,video.videoWidth) : video);
+      } catch(e) {}
+    }
+    function tick() {
+      if(!current()) return;
+      s.raf=requestAnimationFrame(tick);
+      if(document.hidden || !ready || busy) return;
+      if(video.readyState<2 || !s.model) return;
+      if(performance.now()-last<interval) return;
+      capture();
+    }
+    // 停摆监控：真的很久没有结果就提示（并尝试把视频解码唤醒一次），别让界面一直沉默。
     let revived=0;
     function watchdog(){
       if(!current()) return;
       const now=performance.now();
-      if(ready && started>0 && now-started>8000 && now-lastResult>8000){
+      if(ready && started>0 && now-started>6000 && now-lastResult>6000){
         if(!revived){
           revived=1;
+          try{ if(video.paused) video.play(); }catch(e){}
           if(video.readyState<2){ try{ video.load(); }catch(e){} }
-          video.play().catch(()=>{});
         }
         setStall(true);
       }
       clearTimeout(s.watch);
-      s.watch=setTimeout(watchdog,1000);
+      s.watch=setTimeout(watchdog,1200);
     }
     function result({landmarks,clipped,now}) {
       busy=false;
@@ -1225,59 +1237,38 @@ const WISHES = [
       lastResult=performance.now();
       if(window.__noelHandDiag) window.__noelHandDiag.res=(window.__noelHandDiag.res||0)+1;
       if(stalled) setStall(false);
-      const lag=performance.now()-now;
+      const cost=performance.now()-now;
+      const lag=cost;
       if(!document.hidden && ready && lag<=trackingGap)
         deliver(track(landmarks,now,clipped,lag));
-      // Pace the next capture from what this one actually cost, so a slow phone
-      // backs off instead of queueing frames it can never consume.
-      const wanted=Math.max(34,Math.min(150,Math.round(Math.max(0,lag)*1.08)));
-      interval=s.worker ? (landmarks.length || clipped ? wanted : Math.round(wanted*1.35)) : 110;
-      drawDots(landmarks);
-      // If the video advanced during inference, sample its current frame
-      // immediately. Only a timestamp is retained, never a pending image.
-      if(newestMedia!==null) {
-        const stamp=newestMedia;
-        newestMedia=null;
-        capture(stamp);
-      }
+      // 用这一帧的真实耗时定下一帧的间隔：手机快就跟到 30 fps，慢就自动退到 8 fps。
+      const wants=Math.round(cost*1.06)+9;
+      interval=Math.max(33,Math.min(130,landmarks.length||clipped?wants:Math.round(wants*1.3)));
+      dotsLm=landmarks||[];
     }
-    async function capture(mediaTime) {
-      if(!current()) return;
-      if(!s.stream.active) {stop('摄像头已断开，请重新开启。');return;}
+    // 同步取一帧：没有任何 await、没有队列，预览和识别用的是同一帧。
+    function capture() {
+      if(!current() || !s.model) return;
+      if(!s.stream || !s.stream.active) { stop('摄像头已断开，请重新开启。'); return; }
       const now=performance.now();
-      if(document.hidden || !ready || busy || video.readyState<2 || (mediaTime!==null && lastMedia===mediaTime) || now-last<interval-3) {
-        schedule();
-        return;
-      }
-      last=now;
-      lastMedia=mediaTime;
-      busy=true;
+      last=now; busy=true;
       if(window.__noelHandDiag) window.__noelHandDiag.cap=(window.__noelHandDiag.cap||0)+1;
-      const rotate=frameNeedsTurn(video);
-      const frameW=rotate?video.videoHeight:video.videoWidth;
-      const frameH=rotate?video.videoWidth:video.videoHeight;
-      const ratio=frameW/frameH || 1;
-      if(ratio!==aspect) {aspect=ratio;track=tracker(aspect);}
       try {
+        const rotate=frameNeedsTurn(video);
+        const frameW=rotate?video.videoHeight:video.videoWidth;
+        const frameH=rotate?video.videoWidth:video.videoHeight;
+        const ratio=frameW/frameH || 1;
+        if(ratio!==aspect) {aspect=ratio;track=tracker(aspect);}
         const src=rotate ? turnedFrame(video,frameW,frameH) : video;
         drawPreview(src);
-        if(s.worker) {
-          // Transfer ownership. No frame queue, pixel copies or readback on the UI thread.
-          const image=typeof VideoFrame==='function' ? new VideoFrame(src,{timestamp:Math.round(now*1000)}) :
-            await createImageBitmap(src);
-          if(!current() || !s.worker) {image.close();return;}
-          try {s.worker.postMessage({image,now},[image]);}
-          catch(e) {image.close();throw e;}
-        } else {
-          const {landmarks}=s.model.detectForVideo(src,now);
-          result({landmarks,clipped:closeup(src,now,!landmarks.length),now});
-        }
-        schedule();
+        const {landmarks}=s.model.detectForVideo(src,now);
+        result({landmarks,clipped:closeup(src,now,!landmarks.length),now});
       } catch(e) {
-        if(!current()) return;
-        if(window.__noelHandDiag) window.__noelHandDiag.err=String(e).slice(0,80);
-        if(s.worker) fallback(e);
-        else stop('识别中断，请重新开启。');
+        busy=false;
+        if(window.__noelHandDiag) window.__noelHandDiag.err=String(e).slice(0,90);
+        fails++;
+        interval=Math.min(150,interval+20);
+        if(fails>8) stop('识别中断，请重新开启。');
       }
     }
     function loaded() {
@@ -1292,6 +1283,8 @@ const WISHES = [
       started=lastResult=performance.now();
       schedule();
       watchdog();
+      if(s.pv) cancelAnimationFrame(s.pv);
+      s.pv=requestAnimationFrame(previewLoop);
       window.__noelHandDiag={landmarks:0,frames:0,rotate:frameNeedsTurn(video),
         delegate:s.model?.__delegate||workerDelegate||'unknown',
         w:video.videoWidth,h:video.videoHeight,interval};
@@ -1317,42 +1310,18 @@ const WISHES = [
         if(current()) {stop('手势加载失败，请检查本地模型和浏览器支持。');console.error(e);}
       }
     }
-    if(!window.Worker || !window.OffscreenCanvas || !(window.VideoFrame || window.createImageBitmap)) {
-      return fallback();
-    }
-    try {
-      const worker=s.worker=makeWorker();
-      worker.onerror=e=>{e.preventDefault();fallback(e.message);};
-      worker.onmessage=({data})=>{
-        if(!current() || s.worker!==worker) return;
-        if(data.error) {
-          // A GPU backend that dies at inference time gets one WASM retry in the
-          // worker before the slower main-thread path is used.
-          if(source.gpu!==false) {
-            cancelCapture(s);
-            try{worker.terminate();}catch(e){}
-            s.worker=null;
-            busy=false;
-            newestMedia=null;
-            startRecognition(s,{gpu:false});
-            return;
-          }
-          fallback(data.error);
-        }
-        else if(data.loaded) {workerDelegate=data.delegate||'unknown'; loaded();}
-        else result(data);
-      };
-      worker.postMessage({source});
-    } catch(e) {return fallback(e);}
+    // 直接走主线程：Worker + VideoFrame 在 iOS Safari 上会卡在“只出一帧”，
+    // 主线程用 rAF 取帧反而稳定，手机上的 GPU 委托已经足够跑 20–30 fps。
+    return fallback();
   }
 
 
   let session;
   function stop(error='') {
-    try { clearTimeout(s.watch); clearTimeout(s.rvfcGuard); } catch(e) {}
     const s=session;
     session=null;
     if(s){
+      try { clearTimeout(s.watch); clearTimeout(s.rvfcGuard); } catch(e) {}
       cancelCapture(s);
       s.worker?.terminate();
       s.stream?.getTracks().forEach(track=>track.stop());
