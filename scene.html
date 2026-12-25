@@ -637,6 +637,44 @@ const WISHES = [
   ["若你决定灿烂，山无遮海无拦", "go, and be brilliant"],
   ["此去经年，愿你平安喜乐", "peace be with you"],
 ];
+  let stalled=0, hintLevel=0;
+  function paintHint(level) {
+    const status=$('status'), hint=$('hint');
+    if(window.__noelHandDiag) { const d=window.__noelHandDiag; d.paint=(d.paint||0)+1; d.paintLevel=level; }
+    if (!level) {
+      if (status.dataset.handHint==='1') {
+        status.textContent='';
+        status.hidden=true;
+        delete status.dataset.handHint;
+      }
+      hint.hidden=true;
+      hint.querySelector('b').textContent='';
+      hint.querySelector('span').textContent='';
+      return;
+    }
+    status.dataset.handHint='1';
+    status.hidden=false;
+    status.textContent = level===3
+      ? '识别没有启动：请点「关闭手势」再点「开启摄像头」重试；仍然没有画面就把手机竖着拿稳、让整只手进入画面。'
+      : level>1
+        ? '仍未检测到手：把手抬到镜头前，离屏幕 25–60 厘米，让手腕和指尖都入镜，或换到光线亮一点的地方。'
+        : '未检测到手：请把手掌正对镜头，距离 25–60 厘米，手腕和指尖都入镜，光线亮一些会更容易识别。';
+    hint.querySelector('b').textContent = level===3 ? '摄像头没有画面' : level>1 ? '还是没看到手' : '未检测到手势';
+    hint.querySelector('span').textContent = level===3
+      ? '识别没有启动：点「关闭手势」再「开启摄像头」重试一次。'
+      : level>1
+        ? '把手抬到镜头前、离屏幕 25–60 厘米，让手腕和指尖都入镜；光线亮一点更容易认出来。'
+        : '把手掌正对镜头，距离 25–60 厘米，让手腕和指尖都入镜；光线亮一些更容易认出来。';
+    hint.hidden = false;
+  }
+  function setStall(on) {
+    const next=on?3:0;
+    if(next===stalled) return;
+    stalled=next;
+    if(stalled) paintHint(3);
+    else if(hintLevel) paintHint(hintLevel);
+    else paintHint(0);
+  }
   function tracker(aspect = 1) {
     const dist2=(a,b)=>Math.hypot((a.x-b.x)*aspect,a.y-b.y);
     const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
@@ -756,31 +794,12 @@ const WISHES = [
 
     let heartSince=null, lastHeart=-Infinity, lastPose=-Infinity;
     let okSince=null, lastOK=-Infinity;
-    let lastSeen=-Infinity, lastHandSeen=-Infinity, hintLevel=0;
+    let lastSeen=-Infinity, lastHandSeen=-Infinity;
     function noHandHint(level) {
+      if (stalled) return;                     // 停摆提示优先，别被后续每帧覆盖
       if (level===hintLevel) return;
       hintLevel=level;
-      const status=$('status'), hint=$('hint');
-      if (!level) {
-        if (status.dataset.handHint==='1') {
-          status.textContent='';
-          status.hidden=true;
-          delete status.dataset.handHint;
-        }
-        hint.hidden=true;
-        hint.querySelector('span').textContent='';
-        return;
-      }
-      status.dataset.handHint='1';
-      status.hidden=false;
-      status.textContent=level>1
-        ? '仍未检测到手：把手抬到镜头前，离屏幕 25–60 厘米，让手腕和指尖都入镜，或换到光线亮一点的地方。'
-        : '未检测到手：请把手掌正对镜头，距离 25–60 厘米，手腕和指尖都入镜，光线亮一些会更容易识别。';
-      hint.querySelector('b').textContent = level>1 ? '还是没看到手' : '未检测到手势';
-      hint.querySelector('span').textContent = level>1
-        ? '把手抬到镜头前、离屏幕 25–60 厘米，让手腕和指尖都入镜；光线亮一点更容易认出来。'
-        : '把手掌正对镜头，距离 25–60 厘米，让手腕和指尖都入镜；光线亮一些更容易认出来。';
-      hint.hidden = false;
+      paintHint(level);
     }
     function setMode(text) {
       if ($('mode').textContent!==text) $('mode').textContent=text;
@@ -1157,6 +1176,7 @@ const WISHES = [
     if(override) Object.assign(source,override);
     if(session!==s) return;
     let busy=false, last=-Infinity, lastMedia=-1, interval=55, track, aspect, closeup, workerDelegate=null;
+    let started=0, lastResult=0;
     let newestMedia=null;
     const current=()=>session===s;
     function schedule() {
@@ -1165,17 +1185,46 @@ const WISHES = [
         s.timer=setTimeout(schedule,180);
       } else if(video.requestVideoFrameCallback) {
         s.callback=video.requestVideoFrameCallback((_,meta)=>{
+          clearTimeout(s.rvfcGuard);
           s.callback=null;
           if(busy) newestMedia=meta.mediaTime;
           else capture(meta.mediaTime);
         });
+        // iOS Safari 对 srcObject 的流不保证触发 rVFC：等不到回调就自己取一帧，别让识别停住。
+        clearTimeout(s.rvfcGuard);
+        const rvfcFallback=()=>{
+          if(!current()) return;
+          if(busy) { s.rvfcGuard=setTimeout(rvfcFallback,300); return; }  // 上一帧还在识别，稍后再来
+          if(s.callback) { try{video.cancelVideoFrameCallback(s.callback);}catch(e){} s.callback=null; }
+          capture(null);
+        };
+        s.rvfcGuard=setTimeout(rvfcFallback,900);
       } else {
-        s.timer=setTimeout(()=>capture(video.currentTime),Math.max(12,interval-(performance.now()-last)));
+        s.timer=setTimeout(()=>capture(null),Math.max(12,interval-(performance.now()-last)));
       }
+    }
+    // 停摆监控：开启摄像头后 8 秒还没拿到任何识别结果，就直接告诉用户「没画面」，并试着把解码拉回来一次。
+    let revived=0;
+    function watchdog(){
+      if(!current()) return;
+      const now=performance.now();
+      if(ready && started>0 && now-started>8000 && now-lastResult>8000){
+        if(!revived){
+          revived=1;
+          if(video.readyState<2){ try{ video.load(); }catch(e){} }
+          video.play().catch(()=>{});
+        }
+        setStall(true);
+      }
+      clearTimeout(s.watch);
+      s.watch=setTimeout(watchdog,1000);
     }
     function result({landmarks,clipped,now}) {
       busy=false;
       if(!current()) return;
+      lastResult=performance.now();
+      if(window.__noelHandDiag) window.__noelHandDiag.res=(window.__noelHandDiag.res||0)+1;
+      if(stalled) setStall(false);
       const lag=performance.now()-now;
       if(!document.hidden && ready && lag<=trackingGap)
         deliver(track(landmarks,now,clipped,lag));
@@ -1196,13 +1245,14 @@ const WISHES = [
       if(!current()) return;
       if(!s.stream.active) {stop('摄像头已断开，请重新开启。');return;}
       const now=performance.now();
-      if(document.hidden || !ready || busy || video.readyState<2 || lastMedia===mediaTime || now-last<interval-3) {
+      if(document.hidden || !ready || busy || video.readyState<2 || (mediaTime!==null && lastMedia===mediaTime) || now-last<interval-3) {
         schedule();
         return;
       }
       last=now;
       lastMedia=mediaTime;
       busy=true;
+      if(window.__noelHandDiag) window.__noelHandDiag.cap=(window.__noelHandDiag.cap||0)+1;
       const rotate=frameNeedsTurn(video);
       const frameW=rotate?video.videoHeight:video.videoWidth;
       const frameH=rotate?video.videoWidth:video.videoHeight;
@@ -1225,6 +1275,7 @@ const WISHES = [
         schedule();
       } catch(e) {
         if(!current()) return;
+        if(window.__noelHandDiag) window.__noelHandDiag.err=String(e).slice(0,80);
         if(s.worker) fallback(e);
         else stop('识别中断，请重新开启。');
       }
@@ -1238,7 +1289,9 @@ const WISHES = [
       $('camwrap').hidden=false;
       $('camcap').textContent=(video.videoWidth||'?')+'×'+(video.videoHeight||'?')+' · 手要占画面约 1/4';
       panel(false);
+      started=lastResult=performance.now();
       schedule();
+      watchdog();
       window.__noelHandDiag={landmarks:0,frames:0,rotate:frameNeedsTurn(video),
         delegate:s.model?.__delegate||workerDelegate||'unknown',
         w:video.videoWidth,h:video.videoHeight,interval};
@@ -1296,6 +1349,7 @@ const WISHES = [
 
   let session;
   function stop(error='') {
+    try { clearTimeout(s.watch); clearTimeout(s.rvfcGuard); } catch(e) {}
     const s=session;
     session=null;
     if(s){
@@ -1336,8 +1390,8 @@ const WISHES = [
     }
     const s=session={video:document.createElement('video')};
     // iOS Safari stops decoding frames of a video element that is not rendered,
-    // so keep a 2px, invisible copy in the document instead of display:none.
-    s.video.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;z-index:-1';
+    // so keep a small, nearly-transparent copy in the document instead of display:none.
+    s.video.style.cssText='position:fixed;left:0;bottom:0;width:64px;height:48px;opacity:.01;pointer-events:none;z-index:0';
     s.video.setAttribute('playsinline','');
     s.video.setAttribute('webkit-playsinline','');
     s.video.setAttribute('muted','');
