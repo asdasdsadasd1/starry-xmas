@@ -1,0 +1,16 @@
+{
+  "name": "粒子圣诞树 · 手势版",
+  "short_name": "圣诞树",
+  "description": "信封、贺卡与可以手势控制的粒子圣诞树",
+  "start_url": "./scene.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#07070c",
+  "theme_color": "#07070c",
+  "lang": "zh-CN",
+  "icons": [
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
