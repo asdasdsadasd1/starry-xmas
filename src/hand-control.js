@@ -691,7 +691,8 @@ const WISHES = [
       interval=105;
       if(reason) console.warn('手势识别切换为兼容模式',reason);
       try {
-        const model=await createModel(source.base ? {files:await api.loadFiles()} : source);
+        // 主线程也能直接按 CDN 地址加载；避免退回几十 MB 的分片资源包。
+        const model=await createModel(source);
         if(!current()) {model.close();return;}
         s.model=model;
         closeup=closeupDetector();
@@ -752,8 +753,10 @@ const WISHES = [
     $('stop').hidden=false;
     status('等待摄像头授权');
     try {
+      const small=matchMedia('(pointer: coarse)').matches;
       const stream=await navigator.mediaDevices.getUserMedia({
-        video:{facingMode:'user',width:{ideal:640},height:{ideal:480},frameRate:{ideal:24}},audio:false
+        video:{facingMode:'user',width:{ideal:small?480:640},height:{ideal:small?360:480},
+          frameRate:{ideal:small?20:24}},audio:false
       });
       if(!current()){stream.getTracks().forEach(track=>track.stop());return;}
       s.stream=stream;
@@ -761,7 +764,7 @@ const WISHES = [
       s.video.muted=true;
       s.video.playsInline=true;
       s.video.srcObject=stream;
-      status('加载本地模型');
+      status('加载识别模型，首次约 15 MB，请稍候');
       await s.video.play();
       if(current()) await startRecognition(s);
     } catch(error) {
