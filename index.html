@@ -341,13 +341,5 @@
 </aside>
 <script src="src/hand-control.js?v=meteor1"></script>
 <script src="src/editor.js?v=meteor1" defer></script>
-<script>
-(function(){
-  var armed=false;
-  function go(){ if(armed) return; armed=true; var s=document.createElement('script'); s.src='vendor/hanzi-extra.js'; s.async=true; document.body.appendChild(s); }
-  document.addEventListener('noel:tree-ready', function(){ setTimeout(go, 2000); }, {once:true});
-  setTimeout(go, 20000);
-})();
-</script>
 </body>
 </html>
