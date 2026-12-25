@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<base href="https://gcore.jsdelivr.net/gh/asdasdsadasd1/starry-xmas@gh-pages/">
+
 <script>
 (function(){
   var dir=location.origin+location.pathname.replace(/[^\/]*$/,'');
@@ -1151,6 +1151,9 @@ const WISHES = [
     previewAt=now;
     $('camwrap').hidden=false;
     if(!previewCtx) previewCtx=canvas.getContext('2d',{alpha:false});
+    // 画布按视频比例给到 480 宽，手机上预览才不糊。
+    const wantW=480, wantH=Math.max(2,Math.round(wantW*sh/Math.max(1,sw)));
+    if(canvas.width!==wantW || canvas.height!==wantH){ canvas.width=wantW; canvas.height=wantH; }
     const ctx=previewCtx, w=canvas.width, h=canvas.height;
     const scale=Math.min(w/sw,h/sh), dw=sw*scale, dh=sh*scale;
     previewBox={x:(w-dw)/2,y:(h-dh)/2,w:dw,h:dh};
@@ -1193,7 +1196,7 @@ const WISHES = [
     // The web editor can fetch only the selected WASM variant directly. For
     // file:// and standalone cards, use the bundled copy without network access.
     const source=inline ? {inline:inline.textContent} :
-      /^https?:$/.test(location.protocol) ? {base:'https://gcore.jsdelivr.net/gh/asdasdsadasd1/starry-xmas@gh-pages/vendor/mediapipe/'} :
+      /^https?:$/.test(location.protocol) ? {base:new URL('vendor/mediapipe/',location.href).href} :
       {files:await api.loadFiles()};
     if(override) Object.assign(source,override);
     if(session!==s) return;
@@ -1215,7 +1218,46 @@ const WISHES = [
       if(document.hidden || !s.stream || video.readyState<2) return;
       try {
         drawPreview(frameNeedsTurn(video) ? turnedFrame(video,video.videoHeight,video.videoWidth) : video);
+        guardPreview();
       } catch(e) {}
+    }
+    // 预览连续发黑，说明 iOS 把这条流的解码停了：先把 play() 拉起来，还黑就重开一次摄像头。
+    let blackChecks=0, lastRevive=0;
+    function guardPreview(){
+      const canvas=$('cam');
+      if(!canvas || $('panel').hidden || !previewCtx) return;
+      const now=performance.now();
+      if(now-s.lastBlack<600) return;
+      s.lastBlack=now;
+      let lit=0;
+      try {
+        const pts=[[.2,.2],[.5,.5],[.8,.8],[.5,.2]];
+        for(const [x,y] of pts){
+          const d=previewCtx.getImageData(Math.round(canvas.width*x),Math.round(canvas.height*y),1,1).data;
+          if(d[0]+d[1]+d[2]>28) lit++;
+        }
+      } catch(e) { return; }
+      blackChecks=lit?0:blackChecks+1;
+      if(blackChecks<3 || now-lastRevive<8000) return;
+      lastRevive=now; blackChecks=0;
+      video.play().catch(()=>{});
+      if(video.readyState>=2 && video.currentTime>0) return;  // 有帧就不是解码停了
+      reviveStream();
+    }
+    async function reviveStream(){
+      if(!current() || s.reviving) return;
+      s.reviving=true;
+      try {
+        s.stream?.getTracks().forEach(t=>t.stop());
+        const stream=await openCamera();
+        if(!current()){stream.getTracks().forEach(t=>t.stop());return;}
+        s.stream=stream;
+        stream.getVideoTracks()[0].onended=()=>{if(current()) stop('摄像头已断开，请重新开启。');};
+        video.srcObject=stream;
+        await video.play();
+        if(window.__noelHandDiag) window.__noelHandDiag.revived=(window.__noelHandDiag.revived||0)+1;
+      } catch(e) { if(window.__noelHandDiag) window.__noelHandDiag.err='revive:'+String(e).slice(0,50); }
+      s.reviving=false;
     }
     function tick() {
       if(!current()) return;
@@ -1372,9 +1414,10 @@ const WISHES = [
     const s=session={video:document.createElement('video')};
     // iOS Safari stops decoding frames of a video element that is not rendered,
     // so keep a small, nearly-transparent copy in the document instead of display:none.
-    s.video.style.cssText='position:fixed;left:0;bottom:0;width:64px;height:48px;opacity:.01;pointer-events:none;z-index:0';
+    s.video.style.cssText='position:fixed;inset:0;width:100%;height:100%;object-fit:cover;opacity:.01;pointer-events:none;z-index:0';
     s.video.setAttribute('playsinline','');
     s.video.setAttribute('webkit-playsinline','');
+    s.video.setAttribute('autoplay','');
     s.video.setAttribute('muted','');
     (document.body||document.documentElement).append(s.video);
     const current=()=>session===s;
