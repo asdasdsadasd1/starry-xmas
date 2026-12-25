@@ -1465,5 +1465,22 @@ const WISHES = [
   setTimeout(go, 20000);
 })();
 </script>
+<script>
+/* 链接参数化：scene.html?to=小林&msg=圣诞快乐&from=阿泽 —— 不用打包也能带自己的文案 */
+(function(){
+  try{
+    var q=new URLSearchParams(location.search);
+    var to=q.get('to'), msg=q.get('msg'), from=q.get('from');
+    if(!to && !msg && !from) return;
+    if(to){
+      var w=document.querySelector('.wish-to'); if(w) w.textContent='TO：'+to;
+      var r=document.querySelector('.recipient'); if(r) r.textContent='To '+to;
+      document.title=to+' 的圣诞贺卡';
+    }
+    if(msg){ var m=document.querySelector('.note .message'); if(m) m.textContent=msg; }
+    if(from){ var s=document.querySelector('.note .sign'); if(s) s.textContent=from; }
+  }catch(e){}
+})();
+</script>
 </body>
 </html>
