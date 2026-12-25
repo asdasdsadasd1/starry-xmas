@@ -1151,6 +1151,7 @@ const WISHES = [
 <script src="src/music.js"></script>
 <script>
 (function(){
+  if (typeof hanziMedians === 'undefined') return;
   var armed=false;
   function go(){ if(armed) return; armed=true; var s=document.createElement('script'); s.src='vendor/hanzi-extra.js'; s.async=true; document.body.appendChild(s); }
   document.addEventListener('noel:tree-ready', function(){ setTimeout(go, 2000); }, {once:true});
