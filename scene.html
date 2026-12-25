@@ -346,7 +346,7 @@
   </dialog>
 </template>
 <script src="src/moments.js?v=meteor1"></script>
-<script src="vendor/hanzi-subset.js"></script>
+<script src="vendor/hanzi-subset.js?v=2"></script>
 <script src="vendor/hershey-latin.js"></script>
 <script src="src/pen.js"></script>
 <script src="src/letter.js"></script>
@@ -507,7 +507,7 @@ const noelHands = (() => {
     $('panel').hidden = !open;
     $('toggle').setAttribute('aria-expanded',String(open));
   }
-  $('toggle').onclick = () => panel($('panel').hidden);
+  $('toggle').onclick = () => { panel($('panel').hidden); previewAt = -Infinity; };
   $('collapse').onclick = () => {panel(false);$('toggle').focus();};
   window.addEventListener('keydown', event => {if(event.key==='Escape') panel(false);});
   document.getElementById('show-panel')?.addEventListener('click',()=>panel(false));
@@ -921,6 +921,19 @@ const WISHES = [
   }
   // These functions also run inside a classic Blob worker. Keep them independent
   // of the editor DOM so the single-file export works without a worker URL.
+  function glOk() {
+    try {
+      if(typeof OffscreenCanvas==='function') {
+        const probe=new OffscreenCanvas(4,4);
+        const gl=probe.getContext('webgl2')||probe.getContext('webgl');
+        gl&&gl.getExtension('WEBGL_lose_context')?.loseContext();
+        return !!gl;
+      }
+      const probe=document.createElement('canvas');
+      return !!(probe.getContext('webgl2')||probe.getContext('webgl'));
+    } catch(e) { return false; }
+  }
+
   async function createModel(source) {
     const urls=[];
     const resource=(data,type)=>{
@@ -958,11 +971,25 @@ const WISHES = [
         };
         baseOptions={modelAssetBuffer:decode(files.model)};
       }
-      return await vision.HandLandmarker.createFromOptions(wasm,{
-        baseOptions:{...baseOptions,delegate:'CPU'},
+      const options=delegate=>({
+        baseOptions:{...baseOptions,delegate},
         runningMode:'VIDEO',numHands:2,
         minHandDetectionConfidence:.42,minHandPresenceConfidence:.42,minTrackingConfidence:.42
       });
+      // WebGL runs the palm detector several times faster than WASM on phones.
+      // WASM stays as the fallback for old browsers and blocked GL contexts.
+      if(source.gpu!==false && glOk()) {
+        try {
+          const model=await vision.HandLandmarker.createFromOptions(wasm,options('GPU'));
+          model.__delegate='GPU';
+          return model;
+        } catch(error) {
+          try { console.warn('GPU 不可用，改用 CPU', error&&(error.message||error)); } catch(e) {}
+        }
+      }
+      const model=await vision.HandLandmarker.createFromOptions(wasm,options('CPU'));
+      model.__delegate='CPU';
+      return model;
     } finally {
       urls.forEach(url=>URL.revokeObjectURL(url));
     }
@@ -976,7 +1003,7 @@ const WISHES = [
         if(source) {
           model=await createModel(source);
           closeup=closeupDetector();
-          self.postMessage({loaded:true});
+          self.postMessage({loaded:true,delegate:model.__delegate||'unknown'});
           return;
         }
         const {landmarks}=model.detectForVideo(image,now);
@@ -991,7 +1018,7 @@ const WISHES = [
   }
 
   function makeWorker() {
-    const code=[decode,createModel,clippedHeartMask,closeupDetector,handWorker]
+    const code=[decode,glOk,createModel,clippedHeartMask,closeupDetector,handWorker]
       .map(fn=>fn.toString()).join('\n')+'\nhandWorker();';
     const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
     try {return new Worker(url);} finally {URL.revokeObjectURL(url);}
@@ -1003,13 +1030,14 @@ const WISHES = [
     s.callback=null;
   }
 
-  // Phones need real pixels for the palm detector: at 480x360 a hand held at
-  // arm's length is only ~150 px wide, which is where recognition falls apart.
-  // Ask for 720p at a modest frame rate and step down only if the device refuses.
+  // The landmark model rescales every frame to 224 px, so 720p only adds
+  // capture, upload and resize work on a phone. 640x480 already puts a hand at
+  // arm's length well above the model input size and leaves the GPU for the
+  // 3D scene. The other profiles are fallbacks for cameras that refuse 4:3.
   const cameraProfiles=[
-    {width:{ideal:1280},height:{ideal:720},frameRate:{ideal:15,max:20}},
-    {width:{ideal:960},height:{ideal:720},frameRate:{ideal:18,max:24}},
     {width:{ideal:640},height:{ideal:480},frameRate:{ideal:24,max:30}},
+    {width:{ideal:960},height:{ideal:540},frameRate:{ideal:20,max:24}},
+    {width:{ideal:480},height:{ideal:360},frameRate:{ideal:24,max:30}},
   ];
   async function openCamera(){
     let last;
@@ -1049,9 +1077,10 @@ const WISHES = [
   let previewAt=-Infinity, previewCtx=null, previewBox={x:0,y:0,w:0,h:0};
   function drawPreview(src){
     const now=performance.now();
-    if(now-previewAt<190) return;
+    if(now-previewAt<250) return;
     const canvas=$('cam');
-    if(!canvas) return;
+    // The mirror only lives inside the panel: skip the copy while it is closed.
+    if(!canvas || $('panel').hidden) return;
     const sw=src.videoWidth||src.width, sh=src.videoHeight||src.height;
     if(!sw||!sh) return;
     previewAt=now;
@@ -1083,7 +1112,7 @@ const WISHES = [
     }
   }
 
-  async function startRecognition(s) {
+  async function startRecognition(s, override) {
     const {video}=s;
     const inline=document.getElementById('hand-files');
     // The web editor can fetch only the selected WASM variant directly. For
@@ -1091,8 +1120,9 @@ const WISHES = [
     const source=inline ? {inline:inline.textContent} :
       /^https?:$/.test(location.protocol) ? {base:'https://gcore.jsdelivr.net/gh/asdasdsadasd1/starry-xmas@gh-pages/vendor/mediapipe/'} :
       {files:await api.loadFiles()};
+    if(override) Object.assign(source,override);
     if(session!==s) return;
-    let busy=false, last=-Infinity, lastMedia=-1, interval=55, track, aspect, closeup;
+    let busy=false, last=-Infinity, lastMedia=-1, interval=55, track, aspect, closeup, workerDelegate=null;
     let newestMedia=null;
     const current=()=>session===s;
     function schedule() {
@@ -1115,8 +1145,10 @@ const WISHES = [
       const lag=performance.now()-now;
       if(!document.hidden && ready && lag<=trackingGap)
         deliver(track(landmarks,now,clipped,lag));
-      // Poll less often when no hand is visible, while keeping reacquisition fast.
-      interval=s.worker ? (landmarks.length || clipped ? 45 : 68) : 110;
+      // Pace the next capture from what this one actually cost, so a slow phone
+      // backs off instead of queueing frames it can never consume.
+      const wanted=Math.max(34,Math.min(150,Math.round(Math.max(0,lag)*1.08)));
+      interval=s.worker ? (landmarks.length || clipped ? wanted : Math.round(wanted*1.35)) : 110;
       drawDots(landmarks);
       // If the video advanced during inference, sample its current frame
       // immediately. Only a timestamp is retained, never a pending image.
@@ -1173,7 +1205,9 @@ const WISHES = [
       $('camcap').textContent=(video.videoWidth||'?')+'×'+(video.videoHeight||'?')+' · 手要占画面约 1/4';
       panel(false);
       schedule();
-      window.__noelHandDiag={landmarks:0,frames:0,rotate:frameNeedsTurn(video)};
+      window.__noelHandDiag={landmarks:0,frames:0,rotate:frameNeedsTurn(video),
+        delegate:s.model?.__delegate||workerDelegate||'unknown',
+        w:video.videoWidth,h:video.videoHeight,interval};
     }
     async function fallback(reason) {
       if(!current() || s.fallback) return;
@@ -1204,8 +1238,21 @@ const WISHES = [
       worker.onerror=e=>{e.preventDefault();fallback(e.message);};
       worker.onmessage=({data})=>{
         if(!current() || s.worker!==worker) return;
-        if(data.error) fallback(data.error);
-        else if(data.loaded) loaded();
+        if(data.error) {
+          // A GPU backend that dies at inference time gets one WASM retry in the
+          // worker before the slower main-thread path is used.
+          if(source.gpu!==false) {
+            cancelCapture(s);
+            try{worker.terminate();}catch(e){}
+            s.worker=null;
+            busy=false;
+            newestMedia=null;
+            startRecognition(s,{gpu:false});
+            return;
+          }
+          fallback(data.error);
+        }
+        else if(data.loaded) {workerDelegate=data.delegate||'unknown'; loaded();}
         else result(data);
       };
       worker.postMessage({source});
@@ -1222,6 +1269,7 @@ const WISHES = [
       s.worker?.terminate();
       s.stream?.getTracks().forEach(track=>track.stop());
       s.video.srcObject=null;
+      s.video.remove();
       s.model?.close();
     }
     deliver(null);
@@ -1241,6 +1289,11 @@ const WISHES = [
   };
   $('stop').onclick=()=>stop();
   window.addEventListener('pagehide',()=>stop());
+  // Coming back from the home screen leaves the stream paused on iOS.
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden && session?.stream?.active && session.video.paused)
+      session.video.play().catch(()=>{});
+  });
   $('enable').onclick=async()=>{
     if(session)return;
     if(!navigator.mediaDevices?.getUserMedia) {
@@ -1248,6 +1301,13 @@ const WISHES = [
       return;
     }
     const s=session={video:document.createElement('video')};
+    // iOS Safari stops decoding frames of a video element that is not rendered,
+    // so keep a 2px, invisible copy in the document instead of display:none.
+    s.video.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;z-index:-1';
+    s.video.setAttribute('playsinline','');
+    s.video.setAttribute('webkit-playsinline','');
+    s.video.setAttribute('muted','');
+    (document.body||document.documentElement).append(s.video);
     const current=()=>session===s;
     const status=msg=>{ $('mode').textContent=msg; $('status').textContent=msg; $('status').hidden=false; };
     $('enable').hidden=true;
@@ -1288,7 +1348,7 @@ const WISHES = [
 (function(){
   if (typeof hanziMedians === 'undefined') return;
   var armed=false;
-  function go(){ if(armed) return; armed=true; var s=document.createElement('script'); s.src='vendor/hanzi-extra.js'; s.async=true; document.body.appendChild(s); }
+  function go(){ if(armed) return; armed=true; var s=document.createElement('script'); s.src='vendor/hanzi-extra.js?v=2'; s.async=true; document.body.appendChild(s); }
   document.addEventListener('noel:tree-ready', function(){ setTimeout(go, 2000); }, {once:true});
   setTimeout(go, 20000);
 })();
