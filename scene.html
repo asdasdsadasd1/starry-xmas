@@ -6,6 +6,22 @@
 <base href="https://gcore.jsdelivr.net/gh/asdasdsadasd1/starry-xmas@gh-pages/">
 <script>
 (function(){
+  var dir=location.origin+location.pathname.replace(/[^\/]*$/,'');
+  function tag(name,attrs){var el=document.createElement(name);for(var k in attrs)el.setAttribute(k,attrs[k]);document.head.appendChild(el);}
+  tag('meta',{name:'apple-mobile-web-app-capable',content:'yes'});
+  tag('meta',{name:'apple-mobile-web-app-status-bar-style',content:'black-translucent'});
+  tag('meta',{name:'apple-mobile-web-app-title',content:'圣诞树'});
+  tag('link',{rel:'apple-touch-icon',href:dir+'icon-180.png'});
+  tag('link',{rel:'manifest',href:dir+'manifest.webmanifest'});
+  var loc=location.hostname;
+  if(location.protocol!=='https:'&&loc!=='localhost'&&loc!=='127.0.0.1')return;
+  if(!('serviceWorker' in navigator))return;
+  navigator.serviceWorker.register(dir+'sw.js',{scope:dir}).catch(function(){});
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});
+})();
+</script>
+<script>
+(function(){
   var local=/(?:\?|&)src=local/.test(location.search);
   var baseEl=document.querySelector('base');
   var same=location.origin+location.pathname.replace(/[^\/]*$/,'');
